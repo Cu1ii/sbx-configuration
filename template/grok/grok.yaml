@@ -1,0 +1,38 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: workload
+version: 1.0.34
+displayName: Grok Build 1.0.34 (DHI Shell / Debian 13)
+description: xAI's terminal-based coding agent on sbx/shell (Debian 13) base.
+provides:
+  - grok@1.0.34
+  - com.docker.kit/coreutils@9.7
+  - com.docker.kit/grep@3.11
+  - com.docker.kit/apt-get@3.0.0
+capabilities:
+  - type: com.docker.sandbox/sbx@1
+  - type: com.docker.sandbox/network-policy@2
+    config:
+      runtime:
+        allow:
+          - api.x.ai
+          - auth.x.ai
+          - grok.com
+          - https://grok.com
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: xAI API access for Grok
+    config:
+      service: xai
+      phase: runtime
+      apiKey:
+        name: XAI_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: api.x.ai
+            header: Authorization
+            format: "Bearer %s"
+  - type: com.docker.sandbox/agent-context@2
+    config:
+      content: Grok runs as the agent user on Debian 13 (Trixie).
+

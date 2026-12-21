@@ -1,0 +1,12 @@
+schemaVersion: "1"
+args:
+  testPorts:
+    description: Comma-separated host targets for E2E testing
+    default: "localhost:8080,localhost:5173"
+kits:
+  - docker.io/sbx/playwright:latest
+lifecycle:
+  postCreate:
+    - name: Allow host test service ports for this sandbox only
+      command: |
+        sbx policy allow network --sandbox "$SBX_SANDBOX_NAME" "${{ env.args.testPorts }}"

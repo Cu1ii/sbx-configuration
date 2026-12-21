@@ -1,0 +1,7 @@
+schemaVersion: "1"
+args:
+  project:
+    description: Host project directory
+    required: true
+workspace: ${{ env.args.project }}
+

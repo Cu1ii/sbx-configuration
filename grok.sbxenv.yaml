@@ -1,0 +1,10 @@
+schemaVersion: "1"
+agent: grok
+kits:
+  - /Users/fyj/sbx-envs/template/grok
+lifecycle:
+  postCreate:
+    - name: Connect Grok to sbx dynamic MCP gateway
+      command: |
+        sbx exec "$SBX_SANDBOX_NAME" grok mcp add --transport http sbx-gateway http://mcp-gateway.docker.internal/mcp
+
