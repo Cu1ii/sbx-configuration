@@ -1,7 +1,7 @@
 schemaVersion: "1"
-agent: grok
+agent: sbx-grok
 kits:
-  - /Users/fyj/sbx-envs/template/grok
+  - docker.io/cu1ii/sbx-grok:1.0.34
 lifecycle:
   postCreate:
     - name: Connect Grok to sbx dynamic MCP gateway

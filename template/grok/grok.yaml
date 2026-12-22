@@ -15,10 +15,12 @@ capabilities:
     config:
       runtime:
         allow:
+          - x.ai
           - api.x.ai
           - auth.x.ai
+          - "*.x.ai"
           - grok.com
-          - https://grok.com
+          - "*.grok.com"
   - type: com.docker.sandbox/credential@1
     optional: true
     description: xAI API access for Grok
@@ -35,4 +37,3 @@ capabilities:
   - type: com.docker.sandbox/agent-context@2
     config:
       content: Grok runs as the agent user on Debian 13 (Trixie).
-

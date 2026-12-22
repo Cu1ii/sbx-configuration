@@ -1,0 +1,30 @@
+# macOS 系统隐藏文件
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# 本地测试生成的临时打包产物与快照
+*.zip
+*.tar
+*.tar.gz
+*.dockerbuild
+dist/
+
+# 本地环境状态与缓存目录
+.sbx/
+.sbxenv/
+
+# 敏感凭证与本地环境变量覆盖文件
+.env
+.env.*
+*.pem
+*.key
+config.json
+
+# 编辑器与 IDE 本地配置
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
