@@ -1,0 +1,138 @@
+# 工作流名称（会显示在 GitHub 仓库 Actions 页面的左侧列表里）
+name: Build and Push Sandbox Kits
+
+# 触发条件配置
+on:
+  # 仅允许在 GitHub 网页 Actions 页面手动点击 "Run workflow" 按钮触发
+  workflow_dispatch:
+    # 定义弹出表单里的手动输入参数（均无默认值，需每次手动填写/选择）
+    inputs:
+      # 第一个输入框：套件名称
+      kits:
+        description: "填写要打包推送的 Kit（填 all 构建全部，或逗号分隔的目录名，如: grok 或 grok,agy）"
+        required: true          # 设为必填项，不填无法点运行
+        type: string            # 普通文本输入框
+      # 第二个选择框：目标 CPU 架构
+      platforms:
+        description: "选择目标 CPU 架构"
+        required: true          # 设为必选项
+        type: choice            # 下拉单选菜单
+        options:
+          - linux/arm64         # 选项 1：Apple Silicon (M1/M2/M3/M4) 架构
+          - linux/amd64         # 选项 2：传统 x86_64 架构
+          - linux/amd64,linux/arm64  # 选项 3：同时编译双架构通用镜像
+
+# 任务列表
+jobs:
+  # ==================== 阶段 1：扫描目录并组装构建清单 ====================
+  prepare:
+    runs-on: ubuntu-24.04       # 锁定使用固定版本的 Ubuntu 24.04 LTS 云服务器
+    outputs:
+      # 把本阶段生成的 JSON 任务清单暴露给后面的 build-and-push 阶段
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+    steps:
+      # 步骤 1：把你的 GitHub 仓库代码下载到这台云服务器里
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 步骤 2：运行 Shell 脚本解析你要构建的目录和版本号
+      - name: Resolve target kits and versions
+        id: set-matrix          # 给这一步起个唯一编号，方便上面 outputs 引用
+        run: |
+          # 读取你在网页输入框里填写的套件字符串（例如 "grok"）
+          INPUT_KITS="${{ github.event.inputs.kits }}"
+          # 初始化一个空的 JSON 列表，用来存放最终要构建的任务
+          JSON_ITEMS="[]"
+
+          # 循环遍历仓库里 template/ 目录下的每一个子文件夹
+          for dir in template/*/; do
+            # 如果匹配到的不是有效文件夹，跳过
+            [ -d "$dir" ] || continue
+            # 提取纯文件夹名（例如从 "template/grok/" 提取出 "grok"）
+            NAME=$(basename "$dir")
+
+            # 判断：如果你填的不是 "all"，就检查当前文件夹名是否在你的输入列表里
+            if [ "$INPUT_KITS" != "all" ]; then
+              # 前后加逗号进行精确匹配（防止输入 "grok" 误匹配到 "grok2"）
+              if ! echo ",$INPUT_KITS," | grep -q ",$NAME,"; then
+                continue        # 不在列表里，跳过这个文件夹
+              fi
+            fi
+
+            # 拼接该套件对应的 YAML 描述文件路径（例如 "template/grok/grok.yaml"）
+            YAML_FILE="$dir/$NAME.yaml"
+            # 如果文件夹里没有同名 YAML 文件，打印提示并跳过
+            if [ ! -f "$YAML_FILE" ]; then
+              echo "Skipping $NAME: $YAML_FILE not found"
+              continue
+            fi
+
+            # 从 YAML 文件里读取顶层 "version:" 后面的版本号，并去掉可能存在的单/双引号
+            VER=$(grep -E '^version:' "$YAML_FILE" | head -n1 | awk '{print $2}' | tr -d '"' | tr -d "'")
+            # 如果 YAML 里没写 version 字段，默认把版本号设为 "latest"
+            [ -z "$VER" ] && VER="latest"
+
+            # 使用 jq 工具，把当前套件的名称、目录路径、YAML路径、版本号拼成一个 JSON 对象并加入列表
+            JSON_ITEMS=$(jq -c \
+              --arg name "$NAME" \
+              --arg dir "template/$NAME" \
+              --arg yaml "template/$NAME/$NAME.yaml" \
+              --arg ver "$VER" \
+              '. + [{"name": $name, "dir": $dir, "yaml": $yaml, "version": $ver}]' \
+              <<< "$JSON_ITEMS")
+          done
+
+          # 在日志里打印出最终解析到的构建清单，方便排查
+          echo "Resolved matrix: $JSON_ITEMS"
+          # 把最终生成的 JSON 清单写入 GitHub Actions 的输出变量中
+          echo "matrix={\"include\":$JSON_ITEMS}" >> "$GITHUB_OUTPUT"
+
+  # ==================== 阶段 2：并行构建并推送到 Docker Hub ====================
+  build-and-push:
+    needs: prepare              # 声明依赖：必须等上面的 prepare 阶段成功跑完才能开始
+    # 安全检查：如果上面扫描完发现一个匹配的套件都没有（空列表），就直接跳过不报错
+    if: ${{ needs.prepare.outputs.matrix != '{"include":[]}' }}
+    runs-on: ubuntu-24.04       # 同样锁定使用固定版本的 Ubuntu 24.04 LTS 云服务器
+    strategy:
+      fail-fast: false          # 如果同时构建多个套件，其中一个失败了，不要强行中止其他正在构建的套件
+      # 根据上一阶段输出的 JSON 列表，自动裂变出对应数量的并行构建任务
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    steps:
+      # 步骤 1：拉取仓库代码
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 步骤 2：安装 QEMU 跨平台模拟器（让 x86 云服务器能模拟编译你 Mac 所需的 arm64 镜像）
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      # 步骤 3：初始化 Docker Buildx（只有 Buildx 才能识别 # syntax=docker/sandbox-kit:3 前端）
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 步骤 4：登录你的 Docker Hub 账号
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          # 从你仓库 Settings -> Variables 里读取明文用户名 (cu1ii)
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          # 从你仓库 Settings -> Secrets 里读取加密的 Access Token
+          password: ${{ secrets.DOCKER_SBX_KIT }}
+
+      # 步骤 5：核心动作——二合一构建 Sandbox Kit 并直接推送到 Docker Hub
+      - name: Build and push ${{ matrix.name }} (${{ matrix.version }})
+        uses: docker/build-push-action@v6
+        with:
+          # 指定构建上下文目录（例如 ./template/grok）
+          context: ./${{ matrix.dir }}
+          # 指定前端入口文件（./template/grok/grok.yaml，构建器会自动读取同级 grok.dockerfile）
+          file: ./${{ matrix.yaml }}
+          # 传入你在网页下拉菜单选择的 CPU 架构（例如 linux/arm64）
+          platforms: ${{ github.event.inputs.platforms }}
+          # 设为 true，构建完成后直接推送到 Docker Hub
+          push: true
+          # 给推送上去的制品同时打两个标签：具体版本号标签（如 1.0.34）和 latest 标签
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/sbx-${{ matrix.name }}:${{ matrix.version }}
+            ${{ vars.DOCKERHUB_USERNAME }}/sbx-${{ matrix.name }}:latest
+
