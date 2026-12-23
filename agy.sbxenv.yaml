@@ -3,3 +3,8 @@ agent: antigravity
 kits:
   - sbx/antigravity:latest
 
+lifecycle:
+  postCreate:
+    - name: Connect Antigravity to sbx dynamic MCP gateway
+      command: |
+        sbx exec "$SBX_SANDBOX_NAME" agy mcp add --type http sbx-gateway http://mcp-gateway.docker.internal/mcp
