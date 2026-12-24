@@ -1,7 +1,9 @@
 schemaVersion: "1"
+# Antigravity 官方独立沙箱镜像
 agent: antigravity
+
 kits:
-  - sbx/antigravity:latest
+  - docker.io/sbx/antigravity:latest
 
 lifecycle:
   postCreate:

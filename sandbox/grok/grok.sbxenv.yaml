@@ -1,10 +1,12 @@
 schemaVersion: "1"
+# 自定义 Grok 沙箱镜像（基于 template/grok 构建）
 agent: sbx-grok
+
 kits:
   - docker.io/cu1ii/sbx-grok:1.0.34
+
 lifecycle:
   postCreate:
     - name: Connect Grok to sbx dynamic MCP gateway
       command: |
         sbx exec "$SBX_SANDBOX_NAME" grok mcp add --transport http sbx-gateway http://mcp-gateway.docker.internal/mcp
-

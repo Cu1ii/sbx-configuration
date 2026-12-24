@@ -1,0 +1,117 @@
+# syntax=docker/sandbox-kit:3
+# 纯能力型 mixin：只声明网络白名单 + 代理托管的 API Key，不带任何二进制。
+# 真实 Key 只存在宿主机（sbx secret），沙箱内环境变量里只有占位符，
+# 出站请求经过 sbx 代理时再替换成真实 Authorization 头。
+schemaVersion: "3"
+kind: mixin
+version: 0.1.0
+displayName: Cheap LLM providers (DeepSeek / Kimi / MiniMax / OpenRouter / SuiXiang)
+description: Network policy and proxy-managed credentials for low-cost OpenAI-compatible LLM APIs.
+capabilities:
+  - type: com.docker.sandbox/network-policy@2
+    config:
+      runtime:
+        allow:
+          - api.deepseek.com
+          - api.moonshot.cn
+          - api.moonshot.ai
+          - api.minimaxi.com
+          - api.minimax.io
+          - openrouter.ai
+          - sui-xiang.com
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: DeepSeek API key
+    config:
+      service: deepseek
+      phase: runtime
+      apiKey:
+        name: DEEPSEEK_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: api.deepseek.com
+            header: Authorization
+            format: "Bearer %s"
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: Moonshot (Kimi) API key
+    config:
+      service: moonshot
+      phase: runtime
+      apiKey:
+        name: MOONSHOT_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: api.moonshot.cn
+            header: Authorization
+            format: "Bearer %s"
+          - domain: api.moonshot.ai
+            header: Authorization
+            format: "Bearer %s"
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: MiniMax API key
+    config:
+      service: minimax
+      phase: runtime
+      apiKey:
+        name: MINIMAX_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: api.minimaxi.com
+            header: Authorization
+            format: "Bearer %s"
+          - domain: api.minimax.io
+            header: Authorization
+            format: "Bearer %s"
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: OpenRouter API key (one key for many cheap models)
+    config:
+      service: openrouter
+      phase: runtime
+      apiKey:
+        name: OPENROUTER_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: openrouter.ai
+            header: Authorization
+            format: "Bearer %s"
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: SuiXiang (随想) API key - GPT group
+    config:
+      service: suixiang-gpt
+      phase: runtime
+      apiKey:
+        name: SUIXIANG_GPT_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: sui-xiang.com
+            header: Authorization
+            format: "Bearer %s"
+
+  - type: com.docker.sandbox/credential@1
+    optional: true
+    description: SuiXiang (随想) API key - Kimi group
+    config:
+      service: suixiang-kimi
+      phase: runtime
+      apiKey:
+        name: SUIXIANG_KIMI_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: sui-xiang.com
+            header: Authorization
+            format: "Bearer %s"
+
+  - type: com.docker.sandbox/agent-context@2
+    config:
+      content: >-
+        Cheap LLM CLIs are available. Use `opencode run -m <provider>/<model> "<task>"`
+        (providers: deepseek, kimi, minimax, openrouter, suixiang-gpt, suixiang-kimi) to offload work to low-cost models.

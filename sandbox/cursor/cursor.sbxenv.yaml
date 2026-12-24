@@ -1,7 +1,10 @@
 schemaVersion: "1"
+# Cursor 官方沙箱镜像
 agent: cursor
+
 kits:
-  - sbx/cursor:latest
+  - docker.io/sbx/cursor:latest
+
 lifecycle:
   postCreate:
     - name: Connect Cursor to sbx dynamic MCP gateway
@@ -10,4 +13,3 @@ lifecycle:
           mkdir -p "$HOME/.cursor"
           printf "{\"mcpServers\":{\"sbx-gateway\":{\"url\":\"http://mcp-gateway.docker.internal/mcp\"}}}\n" > "$HOME/.cursor/mcp.json"
         '
-

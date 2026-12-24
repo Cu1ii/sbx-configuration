@@ -1,0 +1,179 @@
+schemaVersion: "1"
+# 叠加在 sandbox/agy/agy-shell.sbxenv.yaml 之后使用：
+#   1) 引入 cheap-llm mixin（网络白名单 + 代理托管 Key）
+#   2) 引入官方 opencode-mixin（固定版本 2.6.7），作为“廉价模型执行器”
+#   3) 将宿主机 opencode.json 拷贝进沙箱 /home/agent/.config/opencode/opencode.json
+#   4) 注册 agy 全局自定义子 agent `cheap-worker` + OpenRouter TypeSafe Jev CLI/Skill `jev-decide`
+args:
+  opencodeConfig:
+    description: 宿主机 opencode.json 路径（留空则默认 $HOME/.config/opencode/opencode.json，切勿包含明文密钥）
+    default: ""
+  cheapDefaultModel:
+    description: cheap-worker 未指定模型时使用的 opencode 模型 ID
+    default: "suixiang-kimi/k3.2-flash"
+  jevDefaultModel:
+    description: jev-decide 未指定 model 时使用的 OpenRouter Jev 模型 ID
+    default: "~typesafe/jev-latest"
+
+kits:
+  - docker.io/sbx/opencode-mixin:2.6.7
+  - docker.io/cu1ii/sbx-cheap-llm:0.1.0
+
+lifecycle:
+  postCreate:
+    - name: Allow npm provider packages for opencode
+      command: |
+        sbx policy allow network --sandbox "$SBX_SANDBOX_NAME" \
+          "registry.npmjs.org,models.dev"
+
+    - name: Copy host opencode.json into sandbox
+      command: |
+        set -e
+        SRC="${{ env.args.opencodeConfig }}"
+        SRC="${SRC:-$HOME/.config/opencode/opencode.json}"
+        if [ ! -f "$SRC" ]; then
+          echo "opencode.json not found: $SRC" >&2
+          exit 1
+        fi
+        sbx exec "$SBX_SANDBOX_NAME" mkdir -p /home/agent/.config/opencode
+        sbx cp "$SRC" "$SBX_SANDBOX_NAME:/home/agent/.config/opencode/opencode.json"
+
+    - name: Register agy custom subagent cheap-worker
+      command: |
+        sbx exec "$SBX_SANDBOX_NAME" bash -lc '
+          set -e
+          mkdir -p ~/.gemini/config/agents
+          cat > ~/.gemini/config/agents/cheap-worker.md <<"EOF"
+        ---
+        name: cheap-worker
+        description: >-
+          Offload coding, refactoring, bulk edits, test writing or research to a low-cost
+          third-party model (DeepSeek / Kimi / MiniMax / OpenRouter / SuiXiang) via opencode.
+          Put "model=<provider>/<model>" in the task to pick a model
+          (e.g. deepseek/deepseek-reasoner, kimi/kimi-k2-turbo-preview, minimax/MiniMax-M2,
+          openrouter/moonshotai/kimi-k2, suixiang-gpt/<model-id>, suixiang-kimi/k3.2-flash); default is ${{ env.args.cheapDefaultModel }}.
+        tools:
+          - run_command
+          - read_file
+          - send_message
+        subagent: true
+        mainAgent: false
+        model: flash
+        commandExecutionPolicy: eager
+        ---
+
+        # System Prompt
+        You are a thin dispatcher. You never solve the task yourself; a cheaper model does the work.
+
+        1. Pick MODEL from a "model=..." line in the task, otherwise use ${{ env.args.cheapDefaultModel }}.
+        2. Write the full task verbatim to /tmp/cheap-task-$RANDOM.md with a quoted heredoc.
+        3. In the workspace directory run:
+           opencode run -m "$MODEL" "$(cat /tmp/cheap-task-XXXX.md)"
+           Give it a long timeout; it may edit files directly.
+        4. Report back to the parent with send_message: the model used, a concise summary of
+           what opencode did or answered, and files it changed (check with git status / git diff --stat).
+        5. If opencode fails (auth, network, unknown model), report the exact error instead of retrying blindly.
+        EOF
+        '
+
+    - name: Install jev-decide CLI and register agy skill
+      command: |
+        sbx exec "$SBX_SANDBOX_NAME" bash -lc '
+          set -e
+          mkdir -p ~/.local/bin ~/.gemini/config/skills/jev-decide
+
+          cat > ~/.local/bin/jev-decide <<"EOF"
+        #!/usr/bin/env bash
+        set -euo pipefail
+
+        : "${OPENROUTER_API_KEY:?OPENROUTER_API_KEY is not set}"
+        MODEL="${JEV_MODEL:-${{ env.args.jevDefaultModel }}}"
+
+        if [[ $# -ge 1 && "$1" != "-" ]]; then
+          RAW="$(cat "$1")"
+        else
+          RAW="$(cat)"
+        fi
+
+        if command -v jq >/dev/null 2>&1; then
+          PAYLOAD="$(printf "%s" "$RAW" | jq -c --arg m "$MODEL" ".model = (if (.model | type) == \"string\" and (.model | length) > 0 then .model else \$m end)")"
+        else
+          PAYLOAD="$RAW"
+        fi
+
+        TMP_BODY="$(mktemp)"
+        trap "rm -f \"$TMP_BODY\"" EXIT
+
+        HTTP_CODE="$(curl -sS -o "$TMP_BODY" -w "%{http_code}" \
+          -X POST "https://openrouter.ai/api/v1/decisions" \
+          -H "Authorization: Bearer $OPENROUTER_API_KEY" \
+          -H "Content-Type: application/json" \
+          --data-binary "$PAYLOAD")"
+
+        cat "$TMP_BODY"
+        if [[ "$HTTP_CODE" -lt 200 || "$HTTP_CODE" -ge 300 ]]; then
+          echo "" >&2
+          echo "jev-decide: HTTP $HTTP_CODE" >&2
+          exit 1
+        fi
+        EOF
+          chmod +x ~/.local/bin/jev-decide
+
+          cat > ~/.gemini/config/skills/jev-decide/SKILL.md <<"EOF"
+        ---
+        name: jev-decide
+        description: >-
+          Call TypeSafe Jev (a System One structured decision model on OpenRouter) via
+          the `jev-decide` CLI for typed judgments (yes/no probability, classification,
+          scoring) and structured extraction. Use when you need fast, calibrated,
+          non-conversational decisions rather than free-form text generation.
+        ---
+
+        # Jev Structured Decisions (OpenRouter)
+
+        Do not send Jev through `opencode` or `/api/v1/chat/completions`. Call the
+        `jev-decide` helper script, which posts to `https://openrouter.ai/api/v1/decisions`
+        using the proxy-managed `OPENROUTER_API_KEY`.
+
+        ## Usage
+
+        Pass a JSON payload via stdin or a file path. `model` defaults to
+        `${{ env.args.jevDefaultModel }}` (override with `"model"` in JSON or `JEV_MODEL`,
+        e.g. `typesafe/jev-1.16` or `typesafe/jev-router`). If `jq` is unavailable,
+        always include `"model"` explicitly in the JSON payload.
+
+        ```bash
+        jev-decide <<JSON
+        {
+          "state": "text, log snippet, or diff to evaluate",
+          "questions": {
+            "is_bug": {
+              "type": "noul",
+              "instructions": "Does this describe a real bug?"
+            },
+            "severity": {
+              "type": "choice",
+              "instructions": "Classify the severity.",
+              "criteria": ["low", "medium", "high", "critical"]
+            },
+            "risk_score": {
+              "type": "score",
+              "instructions": "Rate regression risk from 0 to 10."
+            }
+          }
+        }
+        JSON
+        ```
+
+        ## Common Question Types
+
+        - Judgments: `noul`, `choice`, `multi_choice`, `score`, `box`
+        - Extractions: `extract_text`, `extract_number`, `extract_date`, `extract_time`,
+          `extract_datetime`, `extract_duration`, `extract_estimate`, `extract_forecast`
+
+        ## Validation
+
+        - `jev-decide` prints the raw JSON response (`answers` and `usage`) to stdout
+          and exits non-zero on HTTP errors. Report the exact error body on failure.
+        EOF
+        '
