@@ -14,6 +14,7 @@ dist/
 # 本地环境状态与缓存目录
 .sbx/
 .sbxenv/
+.opencode-tmp/
 
 # 敏感凭证与本地环境变量覆盖文件
 .env

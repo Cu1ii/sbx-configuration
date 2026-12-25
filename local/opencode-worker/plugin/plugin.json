@@ -1,0 +1,11 @@
+{
+  "name": "opencode-worker",
+  "displayName": "OpenCode Cheap Worker",
+  "version": "1.0.0",
+  "description": "Offload high-token, well-scoped coding tasks from Orchestrator to a local OpenCode server running low-cost models via opencode-mcp.",
+  "suggestedPrompts": [
+    "检查 opencode-worker MCP 连通性并列出当前可用的廉价模型",
+    "将本模块的单元测试补齐任务拆分委派给 opencode-worker 并本地跑测验收",
+    "用 opencode-worker 梳理指定目录的代码结构并输出摘要"
+  ]
+}

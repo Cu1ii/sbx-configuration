@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "opencode-worker": {
+      "command": "/opt/homebrew/bin/opencode-mcp",
+      "args": [],
+      "env": {
+        "OPENCODE_BASE_URL": "http://127.0.0.1:14096",
+        "OPENCODE_SERVER_PASSWORD": "${OPENCODE_SERVER_PASSWORD}",
+        "OPENCODE_TOOL_PROFILE": "full",
+        "OPENCODE_DEFAULT_PROVIDER": "suixiang-kimi",
+        "OPENCODE_DEFAULT_MODEL": "k3.2-flash"
+      },
+      "variables": [
+        {
+          "name": "OPENCODE_SERVER_PASSWORD",
+          "title": "OpenCode Server Password",
+          "description": "HTTP Basic Auth password matching ~/.config/opencode/mcp-server.password used by the local opencode serve instance on 127.0.0.1:14096."
+        }
+      ]
+    }
+  }
+}
