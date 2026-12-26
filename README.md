@@ -1,6 +1,6 @@
 # sbx-envs
 
-Docker Sandboxes (`sbx`) 分层环境配置仓库：按 **公共底座 + 主环境（`sandbox/`）+ 能力叠加层（`mixin/`）** 组合使用。
+Docker Sandboxes (`sbx`) 分层环境配置仓库：按 **公共底座 + 主环境（`sandbox/`）+ 能力叠加层（`mixin/`）** 组合使用；同时提供宿主机本地扩展方案（`local/`）。
 
 ## 目录结构
 
@@ -14,6 +14,7 @@ Docker Sandboxes (`sbx`) 分层环境配置仓库：按 **公共底座 + 主环�
 | 能力叠加（可多选） | `mixin/playwright.sbxenv.yaml` | Playwright E2E 浏览器测试 + 放行本地测试端口 |
 | 能力叠加（可多选） | `mixin/cheap-llm.sbxenv.yaml` | `opencode-mixin` + 廉价模型子 agent `cheap-worker` + OpenRouter Jev (`jev-decide`) |
 | Kit 模板 | `template/<name>/` | 自定义 Sandbox Kit 构建定义（供 GitHub Actions 构建推送） |
+| 本地扩展 | `local/opencode-worker/` | 宿主机本地廉价子代理方案（Antigravity Plugin + `opencode-mcp` + 独立端口 `opencode serve`），详见 [`local/opencode-worker/README.md`](local/opencode-worker/README.md) |
 
 ## 执行示例
 
@@ -60,3 +61,13 @@ sbx env run \
 沙箱内在 agy 中直接说：`用 cheap-worker 子 agent（model=kimi/kimi-k2-turbo-preview）给 src/utils 补单测`。
 
 OpenRouter TypeSafe Jev 已通过 `jev-decide` CLI + 全局 Skill `jev-decide` 接入（复用 `OPENROUTER_API_KEY`，默认模型 `~typesafe/jev-latest`，可通过 `--env-arg jevDefaultModel=...` 覆盖）。
+
+### 3. 宿主机本地 `opencode-worker`（Antigravity + OpenCode MCP）
+
+如需在宿主机直接将高 Token 工作路由给廉价模型（不依赖 Docker 沙箱，且不影响日常 `opencode` CLI 默认 `4096` 端口），可使用 `local/opencode-worker/`：
+
+- **架构**：通过 Antigravity Plugin（[`plugin/`](local/opencode-worker/plugin/)）+ `opencode-mcp` 连接本机独立端口（`127.0.0.1:14096`，Basic Auth 鉴权）的 `opencode serve`，复用现有 `~/.config/opencode/opencode.json` 与登录态。
+- **分工与路由**：在 [`AGENTS.md`](local/opencode-worker/plugin/rules/AGENTS.md) 中约定「设计三段式」与硬触发门槛（≥ 5 文件只读调研、≥ 80 行文档/UI Spec 执笔、业务样板、UI 1 → N 批量落地、批量单测与机械重构默认委派，默认 `suixiang-kimi/k3.2-flash@high`，较复杂子模块用 `suixiang-gpt/gpt-6.3-astra@high`）；核心架构拍板、UI 0 → 1 标杆与最终验收留在 Orchestrator 主模型。
+- **产物与清理**：任务临时文件与 Token 统计日志统一写入项目根目录 `.opencode-tmp/`（本仓库已加入 `.gitignore`），验收并记账完成后自动清理临时产物与本次新建的 worker session。
+
+完整的密码生成、macOS `launchd` 后台自启、全局安装 `opencode-mcp` 与插件同步步骤，请见 [`local/opencode-worker/README.md`](local/opencode-worker/README.md)。
